@@ -1,74 +1,3 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport"
-content="width=device-width,initial-scale=1">
-
-<title>単相三線式 電圧モニター</title>
-
-<style>
-body {
-  background: #101820;
-  color: white;
-  text-align: center;
-  font-family: sans-serif;
-  padding: 15px;
-}
-
-h1 {
-  font-size: 24px;
-}
-
-.box {
-  background: #243447;
-  border-radius: 20px;
-  padding: 30px 10px;
-  margin: 20px 0;
-}
-
-.label {
-  font-size: 28px;
-}
-
-.value {
-  font-size: 64px;
-  font-weight: bold;
-}
-
-button {
-  font-size: 22px;
-  padding: 15px 35px;
-  border-radius: 12px;
-}
-
-#status {
-  margin: 20px;
-  font-size: 20px;
-}
-</style>
-</head>
-
-<body>
-
-<h1>単相三線式 電圧モニター</h1>
-
-<div class="box">
-  <div class="label">L1-N</div>
-  <div class="value" id="l1">--.- V</div>
-</div>
-
-<div class="box">
-  <div class="label">L2-N</div>
-  <div class="value" id="l2">--.- V</div>
-</div>
-
-<button onclick="connectBLE()">
-Bluetooth接続
-</button>
-
-<div id="status">未接続</div>
-
 <script>
 
 const serviceUUID =
@@ -77,15 +6,31 @@ const serviceUUID =
 const characteristicUUID =
 "abcd1234-1234-1234-1234-123456789abc";
 
-let device;
-let characteristic;
+let device = null;
+let characteristic = null;
 
+let lastReceived = 0;
+let connected = false;
+
+const TIMEOUT = 2000;
+
+// 表示を消去
+function clearVoltage() {
+  document.getElementById("l1").textContent = "--.- V";
+  document.getElementById("l2").textContent = "--.- V";
+}
+
+// 接続状態を表示
+function setStatus(message) {
+  document.getElementById("status").textContent = message;
+}
+
+// Bluetooth接続
 async function connectBLE() {
 
   try {
 
-    document.getElementById("status").textContent =
-    "接続中...";
+    setStatus("接続中...");
 
     device = await navigator.bluetooth.requestDevice({
       filters: [{
@@ -114,22 +59,36 @@ async function connectBLE() {
       updateVoltage
     );
 
-    await characteristic.startNotifications();
+    // 初回データが届くまで数値を表示しない
+    connected = true;
+    lastReceived = Date.now();
+    clearVoltage();
+    setStatus("データ受信待ち");
 
-    document.getElementById("status").textContent =
-    "Bluetooth接続中";
+    await characteristic.startNotifications();
 
   } catch (error) {
 
-    document.getElementById("status").textContent =
-    "接続失敗：" + error.message;
+    connected = false;
+    clearVoltage();
+
+    setStatus("接続失敗：" + error.message);
 
   }
 }
 
+// 電圧データ受信
 function updateVoltage(event) {
 
+  if (!connected) return;
+
   const data = event.target.value;
+
+  if (data.byteLength !== 4) {
+    clearVoltage();
+    setStatus("データ形式エラー");
+    return;
+  }
 
   const l1 = data.getUint16(0, true) / 10;
   const l2 = data.getUint16(2, true) / 10;
@@ -139,21 +98,38 @@ function updateVoltage(event) {
 
   document.getElementById("l2").textContent =
     l2.toFixed(1) + " V";
+
+  lastReceived = Date.now();
+
+  setStatus("Bluetooth接続中");
 }
 
+// Bluetooth切断
 function disconnected() {
 
-  document.getElementById("status").textContent =
-  "Bluetooth通信断";
+  connected = false;
 
-  document.getElementById("l1").textContent =
-  "--.- V";
+  clearVoltage();
 
-  document.getElementById("l2").textContent =
-  "--.- V";
+  setStatus("Bluetooth通信断");
+
 }
 
-</script>
+// データ更新停止を監視
+setInterval(() => {
 
-</body>
-</html>
+  if (!connected) return;
+
+  const elapsed = Date.now() - lastReceived;
+
+  if (elapsed > TIMEOUT) {
+
+    clearVoltage();
+
+    setStatus("データ更新停止");
+
+  }
+
+}, 200);
+
+</script>
