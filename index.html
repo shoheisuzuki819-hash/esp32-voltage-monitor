@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width,initial-scale=1">
+
+<title>単相三線式 電圧モニター</title>
+
+<style>
+body {
+  background: #101820;
+  color: white;
+  text-align: center;
+  font-family: sans-serif;
+  padding: 15px;
+}
+
+h1 {
+  font-size: 24px;
+}
+
+.box {
+  background: #243447;
+  border-radius: 20px;
+  padding: 30px 10px;
+  margin: 20px 0;
+}
+
+.label {
+  font-size: 28px;
+}
+
+.value {
+  font-size: 64px;
+  font-weight: bold;
+}
+
+button {
+  font-size: 22px;
+  padding: 15px 35px;
+  border-radius: 12px;
+}
+
+#status {
+  margin: 20px;
+  font-size: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>単相三線式 電圧モニター</h1>
+
+<div class="box">
+  <div class="label">L1-N</div>
+  <div class="value" id="l1">--.- V</div>
+</div>
+
+<div class="box">
+  <div class="label">L2-N</div>
+  <div class="value" id="l2">--.- V</div>
+</div>
+
+<button onclick="connectBLE()">
+Bluetooth接続
+</button>
+
+<div id="status">未接続</div>
+
+<script>
+
+const serviceUUID =
+"12345678-1234-1234-1234-123456789abc";
+
+const characteristicUUID =
+"abcd1234-1234-1234-1234-123456789abc";
+
+let device;
+let characteristic;
+
+async function connectBLE() {
+
+  try {
+
+    document.getElementById("status").textContent =
+    "接続中...";
+
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{
+        name: "ESP32_VoltageMonitor"
+      }],
+      optionalServices: [serviceUUID]
+    });
+
+    device.addEventListener(
+      "gattserverdisconnected",
+      disconnected
+    );
+
+    const server = await device.gatt.connect();
+
+    const service =
+      await server.getPrimaryService(serviceUUID);
+
+    characteristic =
+      await service.getCharacteristic(
+        characteristicUUID
+      );
+
+    characteristic.addEventListener(
+      "characteristicvaluechanged",
+      updateVoltage
+    );
+
+    await characteristic.startNotifications();
+
+    document.getElementById("status").textContent =
+    "Bluetooth接続中";
+
+  } catch (error) {
+
+    document.getElementById("status").textContent =
+    "接続失敗：" + error.message;
+
+  }
+}
+
+function updateVoltage(event) {
+
+  const data = event.target.value;
+
+  const l1 = data.getUint16(0, true) / 10;
+  const l2 = data.getUint16(2, true) / 10;
+
+  document.getElementById("l1").textContent =
+    l1.toFixed(1) + " V";
+
+  document.getElementById("l2").textContent =
+    l2.toFixed(1) + " V";
+}
+
+function disconnected() {
+
+  document.getElementById("status").textContent =
+  "Bluetooth通信断";
+
+  document.getElementById("l1").textContent =
+  "--.- V";
+
+  document.getElementById("l2").textContent =
+  "--.- V";
+}
+
+</script>
+
+</body>
+</html>
