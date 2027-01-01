@@ -178,12 +178,60 @@ function updateVoltage(event) {
 // Bluetooth切断
 function disconnected() {
 
+let reconnectTimer = null;
+let reconnecting = false;
+
+function disconnected() {
   connected = false;
-
   clearVoltage();
+  setStatus("通信断・再接続待機中");
 
-  setStatus("Bluetooth通信断");
+  if (!reconnectTimer) {
+    reconnectTimer = setTimeout(reconnectBLE, 2000);
+  }
+}
 
+async function reconnectBLE() {
+  reconnectTimer = null;
+
+  if (reconnecting || !device) return;
+
+  reconnecting = true;
+
+  try {
+    setStatus("Bluetooth再接続中...");
+
+    const server = await device.gatt.connect();
+
+    const service =
+      await server.getPrimaryService(serviceUUID);
+
+    characteristic =
+      await service.getCharacteristic(
+        characteristicUUID
+      );
+
+    characteristic.addEventListener(
+      "characteristicvaluechanged",
+      updateVoltage
+    );
+
+    await characteristic.startNotifications();
+
+    connected = true;
+    lastReceived = Date.now();
+
+    setStatus("データ受信待ち");
+
+  } catch (error) {
+    connected = false;
+    clearVoltage();
+    setStatus("通信断・再接続待機中");
+
+    reconnectTimer = setTimeout(reconnectBLE, 3000);
+  } finally {
+    reconnecting = false;
+  }
 }
 
 // データ更新停止を監視
