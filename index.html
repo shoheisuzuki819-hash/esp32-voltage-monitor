@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport"
-content="width=device-width,initial-scale=1">
+      content="width=device-width, initial-scale=1">
 
 <title>単相三線式 電圧モニター</title>
 
@@ -14,10 +14,12 @@ body {
   text-align: center;
   font-family: sans-serif;
   padding: 15px;
+  margin: 0;
 }
 
 h1 {
   font-size: 24px;
+  margin: 25px 0;
 }
 
 .box {
@@ -34,12 +36,16 @@ h1 {
 .value {
   font-size: 64px;
   font-weight: bold;
+  margin-top: 10px;
 }
 
 button {
   font-size: 22px;
   padding: 15px 35px;
   border-radius: 12px;
+  background: #1976d2;
+  color: white;
+  border: none;
 }
 
 #status {
@@ -63,7 +69,7 @@ button {
   <div class="value" id="l2">--.- V</div>
 </div>
 
-<button onclick="connectBLE()">
+<button id="connectBtn" onclick="connectBLE()">
 Bluetooth接続
 </button>
 
@@ -77,31 +83,41 @@ const serviceUUID =
 const characteristicUUID =
 "abcd1234-1234-1234-1234-123456789abc";
 
+const TIMEOUT = 2000;
+const RECONNECT_DELAY = 3000;
+
 let device = null;
 let characteristic = null;
 
-let lastReceived = 0;
 let connected = false;
+let reconnecting = false;
+let reconnectTimer = null;
 
-const TIMEOUT = 2000;
+let lastReceived = 0;
 
-// 表示を消去
+// ================================
+// 電圧表示を消去
+// ================================
 function clearVoltage() {
   document.getElementById("l1").textContent = "--.- V";
   document.getElementById("l2").textContent = "--.- V";
 }
 
-// 接続状態を表示
+// ================================
+// 状態表示
+// ================================
 function setStatus(message) {
   document.getElementById("status").textContent = message;
 }
 
-// Bluetooth接続
+// ================================
+// 初回Bluetooth接続
+// ================================
 async function connectBLE() {
 
   try {
 
-    setStatus("接続中...");
+    setStatus("Bluetooth接続中...");
 
     device = await navigator.bluetooth.requestDevice({
       filters: [{
@@ -115,28 +131,7 @@ async function connectBLE() {
       disconnected
     );
 
-    const server = await device.gatt.connect();
-
-    const service =
-      await server.getPrimaryService(serviceUUID);
-
-    characteristic =
-      await service.getCharacteristic(
-        characteristicUUID
-      );
-
-    characteristic.addEventListener(
-      "characteristicvaluechanged",
-      updateVoltage
-    );
-
-    // 初回データが届くまで数値を表示しない
-    connected = true;
-    lastReceived = Date.now();
-    clearVoltage();
-    setStatus("データ受信待ち");
-
-    await characteristic.startNotifications();
+    await establishConnection();
 
   } catch (error) {
 
@@ -144,11 +139,41 @@ async function connectBLE() {
     clearVoltage();
 
     setStatus("接続失敗：" + error.message);
-
   }
 }
 
-// 電圧データ受信
+// ================================
+// BLE接続・通知登録
+// ================================
+async function establishConnection() {
+
+  const server = await device.gatt.connect();
+
+  const service =
+    await server.getPrimaryService(serviceUUID);
+
+  characteristic =
+    await service.getCharacteristic(
+      characteristicUUID
+    );
+
+  characteristic.addEventListener(
+    "characteristicvaluechanged",
+    updateVoltage
+  );
+
+  connected = true;
+  lastReceived = Date.now();
+
+  clearVoltage();
+  setStatus("データ受信待ち");
+
+  await characteristic.startNotifications();
+}
+
+// ================================
+// BLEデータ受信
+// ================================
 function updateVoltage(event) {
 
   if (!connected) return;
@@ -175,66 +200,65 @@ function updateVoltage(event) {
   setStatus("Bluetooth接続中");
 }
 
-// Bluetooth切断
+// ================================
+// Bluetooth切断時
+// ================================
 function disconnected() {
 
-let reconnectTimer = null;
-let reconnecting = false;
-
-function disconnected() {
   connected = false;
+
   clearVoltage();
   setStatus("通信断・再接続待機中");
 
-  if (!reconnectTimer) {
-    reconnectTimer = setTimeout(reconnectBLE, 2000);
-  }
+  scheduleReconnect();
 }
 
+// ================================
+// 再接続予約
+// ================================
+function scheduleReconnect() {
+
+  if (reconnectTimer !== null) return;
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    reconnectBLE();
+  }, RECONNECT_DELAY);
+}
+
+// ================================
+// 自動再接続
+// ================================
 async function reconnectBLE() {
-  reconnectTimer = null;
 
   if (reconnecting || !device) return;
 
   reconnecting = true;
 
   try {
+
     setStatus("Bluetooth再接続中...");
 
-    const server = await device.gatt.connect();
-
-    const service =
-      await server.getPrimaryService(serviceUUID);
-
-    characteristic =
-      await service.getCharacteristic(
-        characteristicUUID
-      );
-
-    characteristic.addEventListener(
-      "characteristicvaluechanged",
-      updateVoltage
-    );
-
-    await characteristic.startNotifications();
-
-    connected = true;
-    lastReceived = Date.now();
-
-    setStatus("データ受信待ち");
+    await establishConnection();
 
   } catch (error) {
+
     connected = false;
+
     clearVoltage();
     setStatus("通信断・再接続待機中");
 
-    reconnectTimer = setTimeout(reconnectBLE, 3000);
+    scheduleReconnect();
+
   } finally {
+
     reconnecting = false;
   }
 }
 
-// データ更新停止を監視
+// ================================
+// データ更新停止監視
+// ================================
 setInterval(() => {
 
   if (!connected) return;
@@ -244,9 +268,7 @@ setInterval(() => {
   if (elapsed > TIMEOUT) {
 
     clearVoltage();
-
     setStatus("データ更新停止");
-
   }
 
 }, 200);
